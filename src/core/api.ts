@@ -114,3 +114,77 @@ export interface BridgeHandle {
   token: string;
   close(): Promise<void>;
 }
+
+// New API types (v2)
+export interface AiProject {
+  id: string;
+  name: string;
+  workspace: string;
+  repo: string;
+  systemPrompt: string;
+  defaultModel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AiProjectInput = Pick<AiProject, "name" | "workspace" | "repo" | "systemPrompt" | "defaultModel">;
+
+export interface AiUsageRow {
+  tokensIn: number;
+  tokensOut: number;
+  cost: number;
+}
+
+export interface AiUsageBudget {
+  kind: "tokens" | "usd";
+  amount: number;
+  period: "day" | "month";
+}
+
+export interface AiUsageSummary extends AiUsageRow {
+  perModel: (AiUsageRow & { model: string })[];
+  perDay: (AiUsageRow & { date: string })[];
+  budget: AiUsageBudget | null;
+  percentUsed: number | null;
+}
+
+export interface AiMemoryFact {
+  id: string;
+  text: string;
+  source: "user" | "assistant";
+  status: "proposed" | "approved";
+  sessionId?: string;
+  createdAt: string;
+}
+
+export type AiConnectionKind = "github" | "secrets" | "custom";
+export interface AiConnection {
+  id: string;
+  kind: AiConnectionKind;
+  name: string;
+  enabled: boolean;
+  status: "connected" | "error" | "untested" | "disabled";
+  url?: string;
+  command?: string;
+  message?: string;
+  lastTestedAt?: string;
+}
+
+export interface AiShareLink {
+  id: string;
+  sessionId: string;
+  title: string;
+  url: string;
+  createdAt: string;
+  revokedAt?: string;
+}
+
+export interface AiUpcomingTask {
+  id: string;
+  title: string;
+  prompt: string;
+  runAt: string;
+  status: "scheduled" | "queued" | "running" | "done" | "failed" | "cancelled";
+  projectId?: string;
+  sessionId?: string;
+}

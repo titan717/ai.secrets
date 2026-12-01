@@ -2,6 +2,7 @@
  * Fastify app implementing the bridge HTTP API (src/core/api.ts) plus the legacy Secrets
  * frontend routes (see legacy.ts).
  */
+import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -15,6 +16,14 @@ import type {
   SendMessageRequest,
   SettingsResponse,
   TestConnectionResponse,
+  AiProject,
+  AiProjectInput,
+  AiUsageSummary,
+  AiMemoryFact,
+  AiConnection,
+  AiConnectionKind,
+  AiShareLink,
+  AiUpcomingTask,
 } from "../core/api.js";
 import { ensureToken, loadSecrets, saveSecret, verifyBearer } from "../core/auth.js";
 import { toOpenCodeReply, type AiEvent, type PermissionDecision } from "../core/events.js";
@@ -598,6 +607,139 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
     const r = await testConnection(provider, secrets, b.opts.models).catch((e) => ({ ok: false, message: (e as Error).message, models: undefined }));
     return { ok: r.ok, provider, message: redact(r.message), ...(r.models !== undefined ? { models: r.models } : {}) };
   });
+
+  // New API v2 routes
+  // Projects
+  app.get("/v1/projects", async () => {
+    // TODO: Implement project storage and retrieval
+    return { projects: [] };
+  });
+
+  app.post("/v1/projects", async (req) => {
+    const body = (req.body ?? {}) as AiProjectInput;
+    // TODO: Validate and store project
+    const project: AiProject = {
+      id: `prj_${randomBytes(8).toString("hex")}`,
+      name: body.name,
+      workspace: body.workspace,
+      repo: body.repo,
+      systemPrompt: body.systemPrompt,
+      defaultModel: body.defaultModel,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    return { project };
+  });
+
+  app.delete<{ Params: { id: string } }>("/v1/projects/:id", async (req) => {
+    // TODO: Implement project deletion
+    return { ok: true };
+  });
+
+  // Usage
+  app.get("/v1/usage", async () => {
+    // TODO: Implement usage tracking and summary
+    const usage: AiUsageSummary = {
+      tokensIn: 0,
+      tokensOut: 0,
+      cost: 0,
+      perModel: [],
+      perDay: [],
+      budget: null,
+      percentUsed: null,
+    };
+    return { usage };
+  });
+
+  // Memory
+  app.get("/v1/memory", async () => {
+    // TODO: Implement memory retrieval
+    return { memory: [] };
+  });
+
+  app.post("/v1/memory", async (req) => {
+    const body = (req.body ?? {}) as { text: string; source?: "user" | "assistant" };
+    // TODO: Validate and store memory fact
+    const memory: AiMemoryFact = {
+      id: `mem_${randomBytes(8).toString("hex")}`,
+      text: body.text,
+      source: body.source || "user",
+      status: "proposed",
+      createdAt: new Date().toISOString(),
+    };
+    return { memory };
+  });
+
+  app.delete<{ Params: { id: string } }>("/v1/memory/:id", async (req) => {
+    // TODO: Implement memory deletion
+    return { ok: true };
+  });
+
+  // Connections
+  app.get("/v1/connections", async () => {
+    // TODO: Implement connections retrieval
+    return { connections: [] };
+  });
+
+  app.post("/v1/connections", async (req) => {
+    const body = (req.body ?? {}) as { kind: AiConnectionKind; name: string; url?: string; command?: string };
+    // TODO: Validate and store connection
+    const connection: AiConnection = {
+      id: `conn_${randomBytes(8).toString("hex")}`,
+      kind: body.kind,
+      name: body.name,
+      enabled: true,
+      status: "untested",
+      url: body.url,
+      command: body.command,
+      lastTestedAt: new Date().toISOString(),
+    };
+    return { connection };
+  });
+
+  app.delete<{ Params: { id: string } }>("/v1/connections/:id", async (req) => {
+    // TODO: Implement connection deletion
+    return { ok: true };
+  });
+
+  app.patch<{ Params: { id: string } }>("/v1/connections/:id", async (req) => {
+    const body = (req.body ?? {}) as { enabled?: boolean };
+    // TODO: Implement connection update
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>("/v1/connections/:id/test", async (req) => {
+    // TODO: Implement connection testing
+    return { ok: true, message: "Connection test successful" };
+  });
+
+  // Shares
+  app.post<{ Params: { id: string } }>("/v1/sessions/:id/share", async (req) => {
+    const body = (req.body ?? {}) as { title?: string };
+    const sessionId = req.params.id;
+    // TODO: Implement share link creation
+    const share: AiShareLink = {
+      id: `shr_${randomBytes(8).toString("hex")}`,
+      sessionId,
+      title: body.title || "Shared session",
+      url: `https://secrets.sh/share/${randomBytes(8).toString("hex")}`,
+      createdAt: new Date().toISOString(),
+    };
+    return { share };
+  });
+
+  app.delete<{ Params: { id: string } }>("/v1/shares/:id", async (req) => {
+    // TODO: Implement share revocation
+    return { ok: true };
+  });
+
+  // Upcoming
+  app.get("/v1/upcoming", async () => {
+    // TODO: Implement upcoming tasks retrieval
+    return { upcoming: [] };
+  });
+
+  
 
   registerLegacyRoutes(app, b);
   return app;
