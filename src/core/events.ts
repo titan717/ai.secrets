@@ -43,7 +43,12 @@ export type AiEvent =
     }
   | { type: "status"; sessionId: string; status: "busy" | "retry" | "idle"; message?: string; attempt?: number; nextAt?: number }
   | { type: "permission.resolved"; sessionId: string; permissionId: string; reply: "once" | "always" | "reject" }
-  | { type: "step"; sessionId: string; step: number; maxSteps?: number };
+  | { type: "step"; sessionId: string; step: number; maxSteps?: number }
+  /** Lets the UI show "Thought for N seconds" (emitted when a reasoning part finishes). */
+  | { type: "thinking.summary"; sessionId: string; seconds: number }
+  /** Tool / agent progress label, e.g. "Searching the web…". */
+  | { type: "activity"; sessionId: string; label: string }
+  | { type: "usage.update"; sessionId: string; tokens: { input: number; output: number }; costEstimate: number; percentUsed?: number };
 
 export type AiEventType = AiEvent["type"];
 

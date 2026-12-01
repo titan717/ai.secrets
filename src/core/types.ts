@@ -4,7 +4,7 @@
  */
 
 export type ProviderId = "openrouter" | "google" | (string & {});
-export type EffortLevel = "low" | "medium" | "high" | "custom";
+export type EffortLevel = "instant" | "low" | "medium" | "high" | "ultra" | "custom";
 
 export interface Effort {
   level: EffortLevel;

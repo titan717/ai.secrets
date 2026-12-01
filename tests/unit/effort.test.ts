@@ -11,10 +11,24 @@ const FREE = ["none"];
 const m = (variants?: string[], reasoning = true) => ({ variants, reasoning });
 
 describe("resolveEffort steps", () => {
-  it("maps levels to 3/8/20", () => {
+  it("maps levels to 3/8/20 plus instant=2 and ultra=40", () => {
     expect(resolveEffort({ level: "low" }).steps).toBe(3);
     expect(resolveEffort({ level: "medium" }).steps).toBe(8);
     expect(resolveEffort({ level: "high" }).steps).toBe(20);
+    expect(resolveEffort({ level: "instant" }).steps).toBe(2);
+    expect(resolveEffort({ level: "ultra" }).steps).toBe(40);
+  });
+  it("instant has no variant (reasoning off)", () => {
+    expect(resolveEffort({ level: "instant" }, m(PARTICLE))).toEqual({ steps: 2 });
+  });
+  it("ultra uses the highest variant the model supports", () => {
+    expect(resolveEffort({ level: "ultra" }, m(NEMOTRON_NANO))).toEqual({ steps: 40, variant: "max" });
+    expect(resolveEffort({ level: "ultra" }, m(SONNET))).toEqual({ steps: 40, variant: "high" });
+    expect(resolveEffort({ level: "ultra" }, m(FREE))).toEqual({ steps: 40 });
+  });
+  it("variants table covers instant/ultra", () => {
+    expect(resolveEffort({ level: "instant" }, m(GPT5_MINI)).variant).toBeUndefined();
+    expect(resolveEffort({ level: "ultra" }, m(GPT5_MINI)).variant).toBe("high");
   });
   it("custom uses maxSteps, clamped to 1..200, default 8", () => {
     expect(resolveEffort({ level: "custom", maxSteps: 42 }).steps).toBe(42);

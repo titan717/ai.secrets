@@ -45,7 +45,12 @@ type LegacyEvent =
   | { type: "tool_result"; call_id: string; name: string; result: unknown; denied?: boolean }
   | { type: "step"; step: number; max_steps: number }
   | { type: "done"; reason: "complete" | "step_limit" | "stopped" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** Lets the UI show "Thought for N seconds". */
+  | { type: "thinking.summary"; seconds: number }
+  /** Tool / agent progress label, e.g. "Searching the web…". */
+  | { type: "activity"; label: string }
+  | { type: "usage.update"; tokens: { input: number; output: number }; costEstimate: number; percentUsed?: number };
 
 interface Run {
   id: string;
@@ -68,7 +73,10 @@ export function toLegacy(ev: AiEvent, run: Run, maxSteps: number): LegacyEvent[]
       return [{ type: "reasoning", delta: ev.text }];
     case "tool.start":
       run.tools.set(ev.callId, { name: ev.name, input: ev.input });
-      return [{ type: "tool_call", call_id: ev.callId, name: ev.name, args: ev.input, writes: WRITE_TOOLS.has(ev.name) || /write|draft|create|update|delete/i.test(ev.name) }];
+      return [
+        { type: "tool_call", call_id: ev.callId, name: ev.name, args: ev.input, writes: WRITE_TOOLS.has(ev.name) || /write|draft|create|update|delete/i.test(ev.name) } as LegacyEvent,
+        { type: "activity", label: `Running ${ev.name}…` },
+      ];
     case "permission.request": {
       const callId = ev.detail.callId ?? ev.permissionId;
       run.permByCall.set(callId, ev.permissionId);
@@ -82,6 +90,12 @@ export function toLegacy(ev: AiEvent, run: Run, maxSteps: number): LegacyEvent[]
     }
     case "step":
       return [{ type: "step", step: ev.step, max_steps: ev.maxSteps ?? maxSteps }];
+    case "usage":
+      return [{ type: "usage.update", tokens: { input: ev.inputTokens, output: ev.outputTokens }, costEstimate: ev.costUsd, percentUsed: undefined }];
+    case "thinking.summary":
+      return [{ type: "thinking.summary", seconds: ev.seconds }];
+    case "activity":
+      return [{ type: "activity", label: ev.label }];
     case "error":
       if (ev.code === "MessageAbortedError") {
         run.stopped = true;
@@ -122,9 +136,11 @@ export function registerLegacyRoutes(app: FastifyInstance, b: Bridge) {
     if (body.system_prompt) system.unshift(body.system_prompt);
 
     let effort: Settings["effort"] | undefined;
-    const lvl = body.effort?.level;
-    if (lvl === "low" || lvl === "medium" || lvl === "high") effort = { level: lvl };
-    else if (lvl === "custom") effort = { level: "custom", maxSteps: Math.min(200, Math.max(1, Math.round(Number(body.effort?.maxSteps) || 8))) };
+    const rawEffort = body.effort;
+    const lvl = typeof rawEffort === "string" ? rawEffort : rawEffort?.level;
+    if (lvl === "instant" || lvl === "low" || lvl === "medium" || lvl === "high") effort = { level: lvl };
+    else if (lvl === "ultra") effort = { level: "ultra" };
+    else if (lvl === "custom") effort = { level: "custom", maxSteps: Math.min(200, Math.max(1, Math.round(Number((rawEffort as any)?.maxSteps) || 8))) };
 
     const rt = b.runtime();
     try {

@@ -3,7 +3,7 @@ import { paths } from "./paths.js";
 import { readJsonFile, writePrivateJson } from "./secure-file.js";
 
 const MODES = new Set(["build", "plan"]);
-const LEVELS = new Set(["low", "medium", "high", "custom"]);
+const LEVELS = new Set(["instant", "low", "medium", "high", "ultra", "custom"]);
 
 export class SettingsError extends Error {}
 
@@ -23,7 +23,7 @@ export function validateSettingsPatch(patch: unknown): Partial<Settings> {
   if ("effort" in p) {
     const e = p.effort as Record<string, unknown> | string;
     const eff = typeof e === "string" ? { level: e } : e;
-    if (!eff || typeof eff !== "object" || !LEVELS.has(String(eff.level))) throw new SettingsError("effort.level must be low|medium|high|custom");
+    if (!eff || typeof eff !== "object" || !LEVELS.has(String(eff.level))) throw new SettingsError("effort.level must be instant|low|medium|high|ultra|custom");
     const level = eff.level as Settings["effort"]["level"];
     const res: Settings["effort"] = { level };
     if (level === "custom") {

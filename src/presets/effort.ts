@@ -3,7 +3,7 @@ import type { Effort, ModelInfo, ResolvedEffort } from "../core/types.js";
 /** Ordered reasoning scale used for "nearest variant" matching. */
 export const VARIANT_SCALE = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
-export const STEPS = { low: 3, medium: 8, high: 20 } as const;
+export const STEPS = { low: 3, medium: 8, high: 20, instant: 2, ultra: 40 } as const;
 export const DEFAULT_CUSTOM_STEPS = STEPS.medium;
 
 const rank = (v: string): number => VARIANT_SCALE.indexOf(v as (typeof VARIANT_SCALE)[number]);
@@ -44,6 +44,15 @@ export function resolveEffort(effort: Effort, model?: Pick<ModelInfo, "variants"
   const steps = level === "custom" ? clampSteps(effort.maxSteps) : (STEPS[level] ?? STEPS.medium);
   const variants = model?.variants ?? [];
   if (!model || model.reasoning === false || variants.length === 0) return { steps };
+  // instant: no reasoning, minimal steps.
+  if (level === "instant") return { steps: 2 };
+  // ultra: highest reasoning variant the model supports.
+  if (level === "ultra") {
+    // ultra: highest reasoning variant; "none" means reasoning off, so skip it.
+    const reasoningVariants = variants.filter((v) => v !== "none");
+    const v = nearestVariant("max", reasoningVariants) ?? nearestVariant("high", reasoningVariants) ?? nearestVariant("xhigh", reasoningVariants);
+    return v ? { steps: 40, variant: v } : { steps: 40 };
+  }
   let variant: string | undefined;
   switch (level) {
     case "low":
