@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Secrets } from "./types.js";
 import { paths } from "./paths.js";
 import { readJsonFile, writePrivateJson } from "./secure-file.js";
@@ -57,12 +57,16 @@ export function loadSecrets(env: NodeJS.ProcessEnv = process.env): Secrets {
   };
 }
 
-/** Constant-time check of an `Authorization: Bearer <token>` header. */
+/**
+ * Constant-time check of an `Authorization: Bearer <token>` header.
+ * Both sides are hashed to fixed-length SHA-256 digests first, so neither the comparison time nor an
+ * early length check reveals anything about the configured token (including its length).
+ */
 export function verifyBearer(header: string | undefined, token: string): boolean {
   if (!header || !token) return false;
   const m = /^Bearer\s+(.+)$/i.exec(header.trim());
   if (!m) return false;
-  const a = Buffer.from(m[1]!.trim());
-  const b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
+  const a = createHash("sha256").update(m[1]!.trim()).digest();
+  const b = createHash("sha256").update(token).digest();
+  return timingSafeEqual(a, b);
 }

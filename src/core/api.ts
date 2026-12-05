@@ -9,6 +9,7 @@
  *   x-secrets-token  -> Secrets API session token for secrets-mcp
  *
  *   GET    /health                          -> HealthResponse                  (no auth)
+ *   GET    /v1/info                         -> InfoResponse (cheap authenticated probe for "Test connection")
  *   POST   /v1/sessions                     CreateSessionRequest -> { session: BridgeSession }
  *   GET    /v1/sessions                     -> { sessions: BridgeSession[] }
  *   GET    /v1/sessions/:id                 -> { session: BridgeSession }
@@ -34,6 +35,22 @@ export interface HealthResponse {
   ok: boolean;
   version: string;
   opencode: { running: boolean; version?: string; workspaces: number };
+}
+
+export interface InfoResponse {
+  ok: true;
+  /** Bridge package version, e.g. "0.3.0". */
+  version: string;
+  /** HTTP API generation; bumped on breaking route or event changes. */
+  api: number;
+  provider: ProviderId;
+  model: string;
+  /** Which provider keys are stored on the bridge (never the keys themselves). */
+  providers: { openrouter: boolean; google: boolean };
+  tools: { github: boolean; secrets: boolean };
+  opencode: { running: boolean; version?: string; state: "stopped" | "starting" | "running" | "backoff" | "failed" };
+  /** The request's Origin and whether it is on SECRETS_AI_CORS_ORIGINS (null for non-browser clients). */
+  origin: { value: string | null; allowed: boolean };
 }
 
 export interface CreateSessionRequest {

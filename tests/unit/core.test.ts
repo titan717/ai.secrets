@@ -33,6 +33,10 @@ describe("auth", () => {
     expect(verifyBearer("Bearer ab", "abc")).toBe(false);
     expect(verifyBearer(undefined, "abc")).toBe(false);
     expect(verifyBearer("Basic abc", "abc")).toBe(false);
+    expect(verifyBearer("Bearer abcd", "abc")).toBe(false);
+    expect(verifyBearer("Bearer abc", "")).toBe(false);
+    // Different lengths still go through the fixed-length digest comparison (no length short-circuit).
+    expect(verifyBearer("Bearer " + "x".repeat(4096), "abc")).toBe(false);
   });
 
   it("saves secrets to the auth file and env overrides file", () => {

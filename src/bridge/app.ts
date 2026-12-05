@@ -2,7 +2,6 @@
  * Fastify app implementing the bridge HTTP API (src/core/api.ts) plus the legacy Secrets
  * frontend routes (see legacy.ts).
  */
-import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -11,20 +10,14 @@ import type {
   BridgeSession,
   CreateSessionRequest,
   HealthResponse,
+  InfoResponse,
   PermissionRespondRequest,
   QuestionRespondRequest,
   SendMessageRequest,
   SettingsResponse,
   TestConnectionResponse,
-  AiProject,
-  AiProjectInput,
-  AiUsageSummary,
-  AiMemoryFact,
-  AiConnection,
-  AiConnectionKind,
-  AiShareLink,
-  AiUpcomingTask,
 } from "../core/api.js";
+import { normalizeOrigin, parseCorsOrigins } from "../core/cors.js";
 import { ensureToken, loadSecrets, saveSecret, verifyBearer } from "../core/auth.js";
 import { toOpenCodeReply, type AiEvent, type PermissionDecision } from "../core/events.js";
 import { createLogger, silentLogger, type Logger } from "../core/log.js";
@@ -41,7 +34,9 @@ import { SseStream } from "./sse.js";
 import { SessionStore } from "./store.js";
 import { registerLegacyRoutes, LEGACY_ROUTES } from "./legacy.js";
 
-export const BRIDGE_VERSION = "0.2.0";
+export const BRIDGE_VERSION = "0.3.0";
+/** Bumped when a route or event shape changes incompatibly. Clients compare this, not the package version. */
+export const BRIDGE_API = 2;
 
 export interface BridgeAppOptions {
   env: NodeJS.ProcessEnv;
@@ -121,10 +116,9 @@ export class Bridge {
     this.store = new SessionStore(opts.env);
     this.log = opts.logger ?? (opts.quiet ? silentLogger : createLogger("bridge"));
     this.defaultWorkspace = resolve(opts.workspace);
-    this.corsOrigins = (opts.env.SECRETS_AI_CORS_ORIGINS ?? "")
-      .split(",")
-      .map((s) => s.trim().replace(/\/+$/, ""))
-      .filter(Boolean);
+    const cors = parseCorsOrigins(opts.env.SECRETS_AI_CORS_ORIGINS);
+    this.corsOrigins = cors.origins;
+    for (const r of cors.rejected) this.log.warn(`SECRETS_AI_CORS_ORIGINS: ignoring "${r.value}": ${r.reason}`);
   }
 
   settings(): Settings {
@@ -339,9 +333,14 @@ export class Bridge {
     await Promise.all([...this.runtimes.values()].map((r) => r.stop().catch(() => {})));
   }
 
+  /** True when the request's Origin header is on the $SECRETS_AI_CORS_ORIGINS allow-list. */
+  isOriginAllowed(origin: string | string[] | undefined): boolean {
+    const o = normalizeOrigin(Array.isArray(origin) ? origin[0] : origin);
+    return !!o && this.corsOrigins.includes(o);
+  }
+
   isLegacyAllowed(req: FastifyRequest): boolean {
-    const origin = req.headers.origin;
-    return typeof origin === "string" && this.corsOrigins.includes(origin.replace(/\/+$/, ""));
+    return this.isOriginAllowed(req.headers.origin);
   }
 }
 
@@ -375,12 +374,29 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
 
   if (b.corsOrigins.length) {
     await app.register(cors, {
-      origin: b.corsOrigins,
+      // Exact allow-list only (never "*"): reflect the Origin back when it is listed, else no CORS headers.
+      origin: (origin, cb) => cb(null, b.isOriginAllowed(origin)),
+      maxAge: 600,
       methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
       allowedHeaders: ["content-type", "authorization", "accept", "last-event-id", "x-provider-key", "x-github-token", "x-secrets-token"],
       exposedHeaders: ["x-run-id"],
     });
   }
+
+  /*
+   * Private Network Access (Chrome): an https page asking a loopback/private address sends a preflight
+   * with `Access-Control-Request-Private-Network: true` and needs this opt-in back. Only for listed origins.
+   */
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (
+      req.method === "OPTIONS" &&
+      req.headers["access-control-request-private-network"] === "true" &&
+      b.isOriginAllowed(req.headers.origin)
+    ) {
+      reply.header("access-control-allow-private-network", "true");
+    }
+    return payload;
+  });
 
   /*
    * Auth. Every /v1/* route needs `Authorization: Bearer <token>`.
@@ -412,6 +428,25 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
     const rts = [...b.runtimes.values()];
     const running = rts.find((r) => r.sup.state.state === "running");
     return { ok: true, version: BRIDGE_VERSION, opencode: { running: !!running, version: running?.sup.state.version, workspaces: rts.length } };
+  });
+
+  /** Cheap authenticated probe for "Test connection": proves the token works and reports what is set up. */
+  app.get("/v1/info", async (req): Promise<InfoResponse> => {
+    const rts = [...b.runtimes.values()];
+    const running = rts.find((r) => r.sup.state.state === "running");
+    const st = b.settings();
+    const sec = b.secrets();
+    return {
+      ok: true,
+      version: BRIDGE_VERSION,
+      api: BRIDGE_API,
+      provider: st.provider,
+      model: st.model,
+      providers: { openrouter: !!sec.openrouterApiKey, google: !!sec.geminiApiKey },
+      tools: { github: !!sec.githubToken, secrets: !!sec.secretsToken },
+      opencode: { running: !!running, version: running?.sup.state.version, state: running ? "running" : (rts[0]?.sup.state.state ?? "stopped") },
+      origin: { value: normalizeOrigin(req.headers.origin) ?? null, allowed: b.isOriginAllowed(req.headers.origin) },
+    };
   });
 
   const getSession = (id: string) => {
@@ -608,138 +643,36 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
     return { ok: r.ok, provider, message: redact(r.message), ...(r.models !== undefined ? { models: r.models } : {}) };
   });
 
-  // New API v2 routes
-  // Projects
-  app.get("/v1/projects", async () => {
-    // TODO: Implement project storage and retrieval
-    return { projects: [] };
-  });
-
-  app.post("/v1/projects", async (req) => {
-    const body = (req.body ?? {}) as AiProjectInput;
-    // TODO: Validate and store project
-    const project: AiProject = {
-      id: `prj_${randomBytes(8).toString("hex")}`,
-      name: body.name,
-      workspace: body.workspace,
-      repo: body.repo,
-      systemPrompt: body.systemPrompt,
-      defaultModel: body.defaultModel,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    return { project };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/projects/:id", async (req) => {
-    // TODO: Implement project deletion
-    return { ok: true };
-  });
-
-  // Usage
-  app.get("/v1/usage", async () => {
-    // TODO: Implement usage tracking and summary
-    const usage: AiUsageSummary = {
-      tokensIn: 0,
-      tokensOut: 0,
-      cost: 0,
-      perModel: [],
-      perDay: [],
-      budget: null,
-      percentUsed: null,
-    };
-    return { usage };
-  });
-
-  // Memory
-  app.get("/v1/memory", async () => {
-    // TODO: Implement memory retrieval
-    return { memory: [] };
-  });
-
-  app.post("/v1/memory", async (req) => {
-    const body = (req.body ?? {}) as { text: string; source?: "user" | "assistant" };
-    // TODO: Validate and store memory fact
-    const memory: AiMemoryFact = {
-      id: `mem_${randomBytes(8).toString("hex")}`,
-      text: body.text,
-      source: body.source || "user",
-      status: "proposed",
-      createdAt: new Date().toISOString(),
-    };
-    return { memory };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/memory/:id", async (req) => {
-    // TODO: Implement memory deletion
-    return { ok: true };
-  });
-
-  // Connections
-  app.get("/v1/connections", async () => {
-    // TODO: Implement connections retrieval
-    return { connections: [] };
-  });
-
-  app.post("/v1/connections", async (req) => {
-    const body = (req.body ?? {}) as { kind: AiConnectionKind; name: string; url?: string; command?: string };
-    // TODO: Validate and store connection
-    const connection: AiConnection = {
-      id: `conn_${randomBytes(8).toString("hex")}`,
-      kind: body.kind,
-      name: body.name,
-      enabled: true,
-      status: "untested",
-      url: body.url,
-      command: body.command,
-      lastTestedAt: new Date().toISOString(),
-    };
-    return { connection };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/connections/:id", async (req) => {
-    // TODO: Implement connection deletion
-    return { ok: true };
-  });
-
-  app.patch<{ Params: { id: string } }>("/v1/connections/:id", async (req) => {
-    const body = (req.body ?? {}) as { enabled?: boolean };
-    // TODO: Implement connection update
-    return { ok: true };
-  });
-
-  app.post<{ Params: { id: string } }>("/v1/connections/:id/test", async (req) => {
-    // TODO: Implement connection testing
-    return { ok: true, message: "Connection test successful" };
-  });
-
-  // Shares
-  app.post<{ Params: { id: string } }>("/v1/sessions/:id/share", async (req) => {
-    const body = (req.body ?? {}) as { title?: string };
-    const sessionId = req.params.id;
-    // TODO: Implement share link creation
-    const share: AiShareLink = {
-      id: `shr_${randomBytes(8).toString("hex")}`,
-      sessionId,
-      title: body.title || "Shared session",
-      url: `https://secrets.sh/share/${randomBytes(8).toString("hex")}`,
-      createdAt: new Date().toISOString(),
-    };
-    return { share };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/shares/:id", async (req) => {
-    // TODO: Implement share revocation
-    return { ok: true };
-  });
-
-  // Upcoming
-  app.get("/v1/upcoming", async () => {
-    // TODO: Implement upcoming tasks retrieval
-    return { upcoming: [] };
-  });
-
-  
+  /*
+   * Planned v2 resources (projects, usage, memory, connections, shares, upcoming) are not stored by the
+   * bridge yet. They answer 501 instead of pretending to succeed, so clients keep their local copy and
+   * can say so. Mercury keeps these on the device.
+   */
+  const notImplemented = async (_req: FastifyRequest, reply: FastifyReply) =>
+    sendError(reply, 501, "not_implemented", "this bridge does not store this resource yet; keep it on the client");
+  for (const [method, url] of [
+    ["GET", "/v1/projects"],
+    ["POST", "/v1/projects"],
+    ["PATCH", "/v1/projects/:id"],
+    ["DELETE", "/v1/projects/:id"],
+    ["GET", "/v1/usage"],
+    ["PUT", "/v1/usage/budget"],
+    ["GET", "/v1/memory"],
+    ["POST", "/v1/memory"],
+    ["DELETE", "/v1/memory/:id"],
+    ["GET", "/v1/connections"],
+    ["POST", "/v1/connections"],
+    ["PATCH", "/v1/connections/:id"],
+    ["DELETE", "/v1/connections/:id"],
+    ["POST", "/v1/connections/:id/test"],
+    ["POST", "/v1/sessions/:id/share"],
+    ["DELETE", "/v1/shares/:id"],
+    ["GET", "/v1/upcoming"],
+    ["POST", "/v1/upcoming"],
+    ["DELETE", "/v1/upcoming/:id"],
+  ] as const) {
+    app.route({ method, url, handler: notImplemented });
+  }
 
   registerLegacyRoutes(app, b);
   return app;

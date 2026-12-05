@@ -1,6 +1,6 @@
 {
   "name": "ai.secrets",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "AI bridge for Secrets: supervises `opencode serve` and streams normalized chat events over HTTP+SSE to the Secrets frontend and the secrets-ai CLI.",
   "type": "module",

@@ -1,6 +1,6 @@
 name: CI
 on:
-  push: { branches: [main] }
+  push: { branches: [main, "cook/**"] }
   pull_request:
 jobs:
   test:
