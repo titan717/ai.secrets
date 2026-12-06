@@ -57,10 +57,10 @@ Mercury can also install and update the CLIs (fixed per-platform recipes only, n
 
 ### 1. Terminal (`secrets-ai` CLI, no frontend required)
 
-Install straight from GitHub (builds on install):
+Install the prebuilt package from the latest GitHub release:
 
 ```bash
-npm install -g github:titan717/ai.secrets
+npm install -g https://github.com/titan717/ai.secrets/releases/latest/download/secrets-ai.tgz
 secrets-ai pair            # add --tunnel when pairing from a phone or another machine
 ```
 

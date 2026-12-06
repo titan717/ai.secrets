@@ -8,7 +8,7 @@ All notable changes to ai.secrets. Dates are UTC.
 - `GET /v1/agent/models?agent=` lists the models each CLI reports itself (Codex `model/list`, `cursor-agent models`); Claude gets its aliases.
 - Fork a Claude or Codex chat with `fork=<chatId>` on the agent WebSocket.
 - `GET /v1/env/github` shows the gh login, scopes and git identity on the device (never the token); `PUT /v1/env/github/identity` sets `user.name` and `user.email`.
-- `npm install -g github:titan717/ai.secrets` now builds on install through a `prepare` script.
+- Prebuilt package on every GitHub release: `npm install -g https://github.com/titan717/ai.secrets/releases/latest/download/secrets-ai.tgz`.
 
 ## [0.3.0] - 2026-12-06
 
