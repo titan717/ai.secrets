@@ -57,6 +57,15 @@ Mercury can also install and update the CLIs (fixed per-platform recipes only, n
 
 ### 1. Terminal (`secrets-ai` CLI, no frontend required)
 
+Install straight from GitHub (builds on install):
+
+```bash
+npm install -g github:titan717/ai.secrets
+secrets-ai pair            # add --tunnel when pairing from a phone or another machine
+```
+
+Or from a clone:
+
 ```bash
 pnpm install
 pnpm build
@@ -110,11 +119,13 @@ docker run -d -p 127.0.0.1:8790:8790 \
 | `POST` | `/v1/settings/test-connection` | Verify provider API key |
 
 | `GET` | `/v1/device` | Device name, platform, installed agents, terminal backend |
-| `WS` | `/v1/agent/ws?agent=claude\|codex\|cursor&session=&cwd=&model=&mode=&effort=&thinking=&since=` | Agent chat: frames `prompt`, `permission`, `interrupt`, `config`; replays from `since` |
+| `WS` | `/v1/agent/ws?agent=claude\|codex\|cursor&session=&cwd=&model=&mode=&effort=&thinking=&since=&fork=` | Agent chat: frames `prompt`, `permission`, `interrupt`, `config`; replays from `since`; `fork` copies a Claude or Codex chat |
+| `GET` | `/v1/agent/models?agent=&fresh=1` | Models reported by the CLI itself |
 | `GET` / `PATCH` / `DELETE` | `/v1/agent/sessions[/:id]` | Agent chat index (title, usage, config) |
 | `GET` / `POST` / `DELETE` | `/v1/term/sessions[/:id]` | Terminals (`program`: shell, claude, cursor, grok, codex, opencode, dsh, gemini, antigravity) |
 | `WS` | `/v1/term/ws?id=` | Terminal I/O: `in`, `resize` / `out`, `exit`, 512 KB scrollback replay |
 | `GET` / `POST` | `/v1/env/tools`, `/v1/env/tools/:id/install`, `/v1/env/jobs/:id` | Detect, install and update CLIs with a streamed log |
+| `GET` / `PUT` | `/v1/env/github`, `/v1/env/github/identity` | gh login and scopes (no token), git name and email |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/v1/skills[/:id]` | Skills from GitHub repos |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/v1/projects`, `/v1/memory`, `/v1/connections`, `/v1/upcoming`, `/v1/usage` | File-backed app data (`bridge-v2.json`) |
 | `POST` / `GET` | `/v1/sessions/:id/share`, `/share/:id` | Read-only share pages, revocable |

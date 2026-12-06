@@ -78,7 +78,7 @@ export function codexModels(env: NodeJS.ProcessEnv, timeoutMs = 12000): Promise<
         );
       }
     });
-    send({ id: 1, method: "initialize", params: { clientInfo: { name: "secrets-ai", title: "Mercury", version: "0.3.0" }, capabilities: null } });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "secrets-ai", title: "Mercury", version: "0.3.1" }, capabilities: null } });
   });
 }
 

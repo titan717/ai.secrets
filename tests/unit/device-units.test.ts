@@ -104,3 +104,17 @@ describe("forking", () => {
     expect(claudeArgs(cfg, "new", true, "old").at(-1)).toBe("--resume=new");
   });
 });
+
+import { parseGhStatus } from "../../src/env/github.js";
+describe("gh auth status", () => {
+  it("reads the active account without keeping the token", () => {
+    const out = `github.com\n  ✓ Logged in to github.com account octo-cat (keyring)\n  - Active account: true\n  - Git operations protocol: https\n  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n`;
+    const a = parseGhStatus(out)!;
+    expect(a).toEqual({ login: "octo-cat", host: "github.com", scopes: ["gist", "read:org", "repo", "workflow"], protocol: "https" });
+    expect(JSON.stringify(a)).not.toContain("gho_");
+  });
+  it("handles the older format and signed-out output", () => {
+    expect(parseGhStatus("github.com\n  ✓ Logged in to github.com as mona (oauth_token)\n  ✓ Git operations for github.com configured to use ssh protocol.\n")).toMatchObject({ login: "mona", protocol: "ssh" });
+    expect(parseGhStatus("You are not logged into any GitHub hosts. To log in, run: gh auth login")).toBeUndefined();
+  });
+});

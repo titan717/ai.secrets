@@ -79,7 +79,7 @@ export class CodexSession extends AgentSession {
     });
     proc.on("error", (e) => this.emit({ type: "error", message: `Could not start Codex: ${e.message}`, fatal: true }));
     this.ready = (async () => {
-      await this.call("initialize", { clientInfo: { name: "secrets_ai_bridge", title: "Mercury", version: "0.3.0" }, capabilities: null });
+      await this.call("initialize", { clientInfo: { name: "secrets_ai_bridge", title: "Mercury", version: "0.3.1" }, capabilities: null });
       this.notify("initialized");
       const policy = codexPolicy(this.config.mode);
       const common = { cwd: this.cwd, model: this.config.model ?? null, ...policy };

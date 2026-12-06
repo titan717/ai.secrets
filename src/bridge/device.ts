@@ -20,6 +20,7 @@ import type { AgentKind, ClientFrame, ServerFrame } from "../agents/types.js";
 import { ptyBackend, TERMINAL_PROGRAMS, TerminalManager } from "../terminal/pty.js";
 import { detectPlatform, InstallJobs, toolStatus, TOOLS } from "../env/tools.js";
 import { SkillsStore } from "../env/skills.js";
+import { githubStatus, setIdentity } from "../env/github.js";
 import { HttpError, type Bridge, BRIDGE_VERSION } from "./app.js";
 
 export interface DeviceServices {
@@ -232,6 +233,23 @@ export async function registerDeviceRoutes(app: FastifyInstance, b: Bridge, svc:
     if (!j) throw new HttpError(404, "not_found", "unknown job");
     const off = Math.max(0, Number.parseInt(req.query.offset ?? "0", 10) || 0);
     return { job: { id: j.id, tool: j.tool, kind: j.kind, state: j.state, startedAt: j.startedAt, endedAt: j.endedAt, log: j.log.slice(off), size: j.log.length } };
+  });
+
+  // ---------- GitHub CLI + commit identity ----------
+  app.get("/v1/env/github", async () => {
+    const st = await githubStatus(b.env);
+    const plat = detectPlatform(b.env);
+    return { ...st, runsOn: `${plat === "termux" ? "Android (Termux)" : plat === "macos" ? "macOS" : plat === "windows" ? "Windows" : "Linux"} · ${hostname()}` };
+  });
+  app.put("/v1/env/github/identity", async (req) => {
+    const body = (req.body ?? {}) as { name?: unknown; email?: unknown };
+    if (typeof body.name !== "string" || typeof body.email !== "string") throw new HttpError(400, "invalid_body", "name and email are required");
+    try {
+      await setIdentity(b.env, body.name.trim(), body.email.trim());
+    } catch (e) {
+      throw new HttpError(400, "cannot_save", (e as Error).message);
+    }
+    return { ok: true, identity: { name: body.name.trim(), email: body.email.trim() } };
   });
 
   // ---------- skills from GitHub ----------

@@ -1,6 +1,6 @@
 {
   "name": "ai.secrets",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "AI bridge for Secrets: supervises `opencode serve` and streams normalized chat events over HTTP+SSE to the Secrets frontend and the secrets-ai CLI.",
   "type": "module",
@@ -29,7 +29,8 @@
     "test": "pnpm build && vitest run",
     "test:real": "OPENCODE_REAL=1 vitest run",
     "record-traces": "node scripts/record-traces.mjs",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "prepare": "tsup"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.0",

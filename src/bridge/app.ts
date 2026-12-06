@@ -34,7 +34,7 @@ import { registerLegacyRoutes, LEGACY_ROUTES } from "./legacy.js";
 import { registerV2Routes } from "./v2.js";
 import { createDeviceServices, registerDeviceRoutes, type DeviceServices } from "./device.js";
 
-export const BRIDGE_VERSION = "0.3.0";
+export const BRIDGE_VERSION = "0.3.1";
 
 export interface BridgeAppOptions {
   env: NodeJS.ProcessEnv;

@@ -202,6 +202,16 @@ describe("codex", () => {
   });
 });
 
+describe("github", () => {
+  it("reports gh and saves a commit identity", async () => {
+    const st = await api("GET", "/v1/env/github");
+    expect(st.status).toBe(200);
+    expect(st.json).toHaveProperty("gh.installed");
+    expect(typeof st.json.runsOn).toBe("string");
+    expect((await api("PUT", "/v1/env/github/identity", { name: "A", email: "nope" })).status).toBe(400);
+  });
+});
+
 describe("models", () => {
   it("lists models from each CLI", async () => {
     const cx = await api("GET", "/v1/agent/models?agent=codex");
