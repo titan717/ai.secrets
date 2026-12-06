@@ -39,16 +39,18 @@ export class CodexSession extends AgentSession {
   private threadId?: string;
   private turnId?: string;
   private turnStart = 0;
+  private forkFrom?: string;
   private stderrTail = "";
 
   constructor(
     cwd: string,
     config: AgentConfig,
     private env: NodeJS.ProcessEnv,
-    opts: { id?: string; resumeId?: string } = {},
+    opts: { id?: string; resumeId?: string; forkFrom?: string } = {},
   ) {
     super("codex", cwd, config, opts.id);
     this.agentSessionId = opts.resumeId;
+    this.forkFrom = opts.resumeId ? undefined : opts.forkFrom;
   }
 
   static bin(env: NodeJS.ProcessEnv = process.env) {
@@ -83,7 +85,10 @@ export class CodexSession extends AgentSession {
       const common = { cwd: this.cwd, model: this.config.model ?? null, ...policy };
       const r = this.agentSessionId
         ? await this.call("thread/resume", { threadId: this.agentSessionId, ...common })
-        : await this.call("thread/start", common);
+        : this.forkFrom
+          ? await this.call("thread/fork", { threadId: this.forkFrom, ...common })
+          : await this.call("thread/start", common);
+      this.forkFrom = undefined;
       this.threadId = r.thread.id;
       this.emit({ type: "session", agentSessionId: r.thread.id, model: r.model, cwd: r.cwd ?? this.cwd });
     })();

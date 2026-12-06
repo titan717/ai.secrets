@@ -47,7 +47,7 @@ export class AgentManager {
   constructor(
     private env: NodeJS.ProcessEnv,
     readonly workspace: string,
-    private factory: (kind: AgentKind, cwd: string, cfg: AgentConfig, id: string, resumeId?: string) => AgentSession = defaultFactory(env),
+    private factory: (kind: AgentKind, cwd: string, cfg: AgentConfig, id: string, resumeId?: string, forkFrom?: string) => AgentSession = defaultFactory(env),
   ) {
     this.file = join(configDir(env), "agent-sessions.json");
     for (const r of readJsonFile<{ sessions?: AgentSessionRecord[] }>(this.file, {}).sessions ?? []) if (r?.id && AGENT_KINDS.includes(r.kind)) this.index.set(r.id, r);
@@ -68,7 +68,7 @@ export class AgentManager {
   }
 
   /** Get the live session for `id`, starting (or resuming) one when needed. */
-  open(kind: AgentKind, id: string, cwdRaw: string | undefined, cfgRaw: Partial<Record<keyof AgentConfig, unknown>>): AgentSession {
+  open(kind: AgentKind, id: string, cwdRaw: string | undefined, cfgRaw: Partial<Record<keyof AgentConfig, unknown>>, forkOf?: string): AgentSession {
     const cur = this.live.get(id);
     if (cur && !cur.isClosed) {
       if (cur.kind !== kind) throw new Error(`session ${id} belongs to ${cur.kind}`);
@@ -76,9 +76,13 @@ export class AgentManager {
     }
     const rec = this.index.get(id);
     if (rec && rec.kind !== kind) throw new Error(`session ${id} belongs to ${rec.kind}`);
-    const cwd = rec?.cwd ?? resolveCwd(cwdRaw, this.workspace);
-    const cfg = parseConfig(cfgRaw, rec?.config ?? DEFAULT_CONFIG);
-    const s = this.factory(kind, cwd, cfg, id, rec?.agentSessionId);
+    // A fork starts from another chat's transcript (same agent), then goes its own way.
+    const src = !rec && forkOf ? this.index.get(forkOf) : undefined;
+    if (src && src.kind !== kind) throw new Error(`cannot fork a ${src.kind} chat into ${kind}`);
+    if (src && kind === "cursor") throw new Error("Cursor chats can't be forked yet");
+    const cwd = rec?.cwd ?? src?.cwd ?? resolveCwd(cwdRaw, this.workspace);
+    const cfg = parseConfig(cfgRaw, rec?.config ?? src?.config ?? DEFAULT_CONFIG);
+    const s = this.factory(kind, cwd, cfg, id, rec?.agentSessionId, src?.agentSessionId);
     this.live.set(id, s);
     const now = Date.now();
     const r: AgentSessionRecord = rec ?? { id, kind, cwd, title: "New chat", config: cfg, createdAt: now, updatedAt: now, usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 } };
@@ -164,9 +168,9 @@ export class AgentManager {
 }
 
 function defaultFactory(env: NodeJS.ProcessEnv) {
-  return (kind: AgentKind, cwd: string, cfg: AgentConfig, id: string, resumeId?: string): AgentSession => {
-    if (kind === "claude") return new ClaudeSession(cwd, cfg, env, { id, resumeId });
+  return (kind: AgentKind, cwd: string, cfg: AgentConfig, id: string, resumeId?: string, forkFrom?: string): AgentSession => {
+    if (kind === "claude") return new ClaudeSession(cwd, cfg, env, { id, resumeId, forkFrom });
     if (kind === "cursor") return new CursorSession(cwd, cfg, env, { id, resumeId });
-    return new CodexSession(cwd, cfg, env, { id, resumeId });
+    return new CodexSession(cwd, cfg, env, { id, resumeId, forkFrom });
   };
 }

@@ -192,6 +192,24 @@ describe("codex", () => {
     expect(evs.find((e) => e.type === "turn_end")).toMatchObject({ ok: true, durationMs: 12 });
     c.ws.close();
   });
+  it("forks a chat into a new thread", async () => {
+    const c = openAgent({ agent: "codex", session: "codex-fork-1", fork: "codex-chat-1" });
+    await c.until((f) => f.t === "state");
+    c.send({ t: "prompt", text: "go on" });
+    const ses = await c.until((f) => f.ev?.type === "session");
+    expect(ses.ev.agentSessionId).toBe("fork-of-01a24a2c-ddd2-7d13-979d-1577fc38c2c7");
+    c.ws.close();
+  });
+});
+
+describe("models", () => {
+  it("lists models from each CLI", async () => {
+    const cx = await api("GET", "/v1/agent/models?agent=codex");
+    expect(cx.json.models).toEqual([{ id: "gpt-test", label: "GPT Test", note: "Fake", efforts: ["low", "high"], isDefault: true }]);
+    const cl = await api("GET", "/v1/agent/models?agent=claude");
+    expect(cl.json.models.map((m: any) => m.id)).toEqual(["", "opus", "sonnet", "haiku"]);
+    expect((await api("GET", "/v1/agent/models?agent=nope")).status).toBe(400);
+  });
 });
 
 describe("terminal", () => {

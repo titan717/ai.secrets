@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fake Cursor CLI print mode (stream-json + --stream-partial-output).
 if (process.argv.includes("--version")) { console.log("9.9.9 (fake)"); process.exit(0); }
+if (process.argv[2] === "models") { console.log("Available models\n\ncomposer-2 - Composer 2 (current)\ngpt-5.5 - GPT-5.5"); process.exit(0); }
 import { appendFileSync } from "node:fs";
 const args = process.argv.slice(2);
 if (process.env.FAKE_ARGS_LOG) appendFileSync(process.env.FAKE_ARGS_LOG, JSON.stringify(args) + "\n");

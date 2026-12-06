@@ -85,3 +85,22 @@ describe("cloudflared tunnel", () => {
     await expect(startTunnel(fake('echo "INF |  https://abc-def.trycloudflare.com |" >&2; echo "ERR edge discovery: lookup failed" >&2; sleep 5'), "http://x", 800)).rejects.toThrow(/never connected.*edge discovery/);
   });
 });
+
+import { parseCursorModels } from "../../src/agents/models.js";
+describe("cursor models", () => {
+  it("parses the models command", () => {
+    const out = "Available models\n\n\x1b[1mcomposer-2 - Composer 2 (current)\x1b[0m\nsonnet-4.6 - Claude 4.6 Sonnet\nTip: use --model <id>\n";
+    expect(parseCursorModels(out)).toEqual([
+      { id: "composer-2", label: "Composer 2", isDefault: true },
+      { id: "sonnet-4.6", label: "Claude 4.6 Sonnet", isDefault: false },
+    ]);
+  });
+});
+
+describe("forking", () => {
+  it("claude forks from another transcript only on the first spawn", () => {
+    const cfg = parseConfig({}, { mode: "ask", thinking: true });
+    expect(claudeArgs(cfg, "new", false, "old").slice(-3)).toEqual(["--resume=old", "--fork-session", "--session-id=new"]);
+    expect(claudeArgs(cfg, "new", true, "old").at(-1)).toBe("--resume=new");
+  });
+});

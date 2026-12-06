@@ -53,14 +53,15 @@ export function claudeTranscriptExists(id: string, home = process.env.HOME || ho
   }
 }
 
-export function claudeArgs(cfg: AgentConfig, sessionId: string, resume: boolean): string[] {
+export function claudeArgs(cfg: AgentConfig, sessionId: string, resume: boolean, forkFrom?: string): string[] {
   const args = [...CLAUDE_BASE_ARGS];
   if (cfg.model) args.push("--model", cfg.model);
   args.push("--permission-mode", claudePermissionMode(cfg.mode));
   if (cfg.effort) args.push("--effort", cfg.effort);
   if (!cfg.thinking) args.push("--thinking", "disabled");
   else args.push("--max-thinking-tokens", "31999");
-  args.push(resume ? `--resume=${sessionId}` : `--session-id=${sessionId}`);
+  if (forkFrom && !resume) args.push(`--resume=${forkFrom}`, "--fork-session", `--session-id=${sessionId}`);
+  else args.push(resume ? `--resume=${sessionId}` : `--session-id=${sessionId}`);
   return args;
 }
 
@@ -77,6 +78,7 @@ export class ClaudeSession extends AgentSession {
   private queue: string[] = [];
   private started = false;
   private resumeNext: boolean;
+  private forkFrom?: string;
   private stderrTail = "";
   private turnStart = 0;
   private reqN = 0;
@@ -85,9 +87,10 @@ export class ClaudeSession extends AgentSession {
     cwd: string,
     config: AgentConfig,
     private env: NodeJS.ProcessEnv,
-    opts: { id?: string; resumeId?: string } = {},
+    opts: { id?: string; resumeId?: string; forkFrom?: string } = {},
   ) {
     super("claude", cwd, config, opts.id);
+    this.forkFrom = opts.resumeId ? undefined : opts.forkFrom;
     this.agentSessionId = opts.resumeId ?? randomUUID();
     this.resumeNext = !!opts.resumeId || claudeTranscriptExists(this.agentSessionId, env.HOME);
   }
@@ -104,7 +107,7 @@ export class ClaudeSession extends AgentSession {
       return false;
     }
     const id = this.agentSessionId!;
-    const args = claudeArgs(this.config, id, this.resumeNext);
+    const args = claudeArgs(this.config, id, this.resumeNext, this.forkFrom);
     const proc = spawn(bin, args, {
       cwd: this.cwd,
       env: { ...this.env, PATH: childPath(this.env), CLAUDE_CODE_ENTRYPOINT: "sdk-ts", FORCE_COLOR: "0" },
@@ -113,6 +116,7 @@ export class ClaudeSession extends AgentSession {
     this.proc = proc;
     this.started = false;
     this.resumeNext = true; // every later spawn continues the same transcript
+    this.forkFrom = undefined;
     this.stderrTail = "";
     proc.stderr.on("data", (d) => (this.stderrTail = (this.stderrTail + String(d)).slice(-2000)));
     const rl = createInterface({ input: proc.stdout, crlfDelay: Infinity });

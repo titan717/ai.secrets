@@ -15,6 +15,7 @@ import { AGENT_KINDS, AgentManager, resolveCwd } from "../agents/manager.js";
 import { ClaudeSession } from "../agents/claude.js";
 import { CodexSession } from "../agents/codex.js";
 import { CursorSession } from "../agents/cursor.js";
+import { listModels } from "../agents/models.js";
 import type { AgentKind, ClientFrame, ServerFrame } from "../agents/types.js";
 import { ptyBackend, TERMINAL_PROGRAMS, TerminalManager } from "../terminal/pty.js";
 import { detectPlatform, InstallJobs, toolStatus, TOOLS } from "../env/tools.js";
@@ -105,6 +106,11 @@ export async function registerDeviceRoutes(app: FastifyInstance, b: Bridge, svc:
     if (body.config && typeof body.config === "object") svc.agents.configure(req.params.id, body.config);
     return { session: svc.agents.record(req.params.id) };
   });
+  app.get<{ Querystring: { agent?: string; fresh?: string } }>("/v1/agent/models", async (req) => {
+    const kind = req.query.agent as AgentKind;
+    if (!AGENT_KINDS.includes(kind)) throw new HttpError(400, "invalid_agent", "agent must be claude, codex or cursor");
+    return { agent: kind, models: await listModels(kind, b.env, { fresh: req.query.fresh === "1" }) };
+  });
   app.delete<{ Params: { id: string } }>("/v1/agent/sessions/:id", async (req) => ({ ok: await svc.agents.remove(req.params.id) }));
 
   app.get<{ Querystring: Record<string, string | undefined> }>("/v1/agent/ws", { websocket: true }, async (sock, req) => {
@@ -115,7 +121,7 @@ export async function registerDeviceRoutes(app: FastifyInstance, b: Bridge, svc:
     const id = q.session && /^[A-Za-z0-9_-]{6,80}$/.test(q.session) ? q.session : randomUUID();
     let session;
     try {
-      session = svc.agents.open(kind, id, q.cwd, { model: q.model, mode: q.mode, effort: q.effort, thinking: q.thinking === undefined ? undefined : q.thinking !== "0" && q.thinking !== "false" });
+      session = svc.agents.open(kind, id, q.cwd, { model: q.model, mode: q.mode, effort: q.effort, thinking: q.thinking === undefined ? undefined : q.thinking !== "0" && q.thinking !== "false" }, q.fork && /^[A-Za-z0-9_-]{6,80}$/.test(q.fork) ? q.fork : undefined);
     } catch (e) {
       send(sock, { t: "error", message: (e as Error).message });
       return void sock.close(4404, "cannot open chat");

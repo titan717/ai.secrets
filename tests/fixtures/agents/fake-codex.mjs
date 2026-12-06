@@ -10,6 +10,10 @@ rl.on("line", (line) => {
   const m = JSON.parse(line);
   if (m.method === "initialize") return out({ id: m.id, result: { userAgent: "fake", codexHome: "/tmp", platformFamily: "unix", platformOs: "linux" } });
   if (m.method === "initialized") return;
+  if (m.method === "model/list")
+    return out({ id: m.id, result: { data: [{ id: "gpt-test", model: "gpt-test", displayName: "GPT Test", description: "Fake", hidden: false, supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }], isDefault: true }, { id: "h", model: "hidden-one", displayName: "Hidden", hidden: true, supportedReasoningEfforts: [] }] } });
+  if (m.method === "thread/fork")
+    return out({ id: m.id, result: { thread: { id: "fork-of-" + m.params.threadId }, model: "gpt-test", cwd: m.params.cwd } });
   if (m.method === "thread/start" || m.method === "thread/resume")
     return out({ id: m.id, result: { thread: { id: m.params.threadId ?? T }, model: "gpt-test", cwd: m.params.cwd, approvalPolicy: m.params.approvalPolicy, sandbox: { type: m.params.sandbox } } });
   if (m.method === "turn/start") {
