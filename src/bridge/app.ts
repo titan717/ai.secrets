@@ -2,7 +2,6 @@
  * Fastify app implementing the bridge HTTP API (src/core/api.ts) plus the legacy Secrets
  * frontend routes (see legacy.ts).
  */
-import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -16,14 +15,6 @@ import type {
   SendMessageRequest,
   SettingsResponse,
   TestConnectionResponse,
-  AiProject,
-  AiProjectInput,
-  AiUsageSummary,
-  AiMemoryFact,
-  AiConnection,
-  AiConnectionKind,
-  AiShareLink,
-  AiUpcomingTask,
 } from "../core/api.js";
 import { ensureToken, loadSecrets, saveSecret, verifyBearer } from "../core/auth.js";
 import { toOpenCodeReply, type AiEvent, type PermissionDecision } from "../core/events.js";
@@ -40,8 +31,10 @@ import { WorkspaceRuntime } from "./runtime.js";
 import { SseStream } from "./sse.js";
 import { SessionStore } from "./store.js";
 import { registerLegacyRoutes, LEGACY_ROUTES } from "./legacy.js";
+import { registerV2Routes } from "./v2.js";
+import { createDeviceServices, registerDeviceRoutes, type DeviceServices } from "./device.js";
 
-export const BRIDGE_VERSION = "0.2.0";
+export const BRIDGE_VERSION = "0.3.0";
 
 export interface BridgeAppOptions {
   env: NodeJS.ProcessEnv;
@@ -56,7 +49,12 @@ export interface BridgeAppOptions {
   /** Test hook: force every prompt onto this OpenCode model (e.g. a custom mock provider). */
   modelOverride?: { providerID: string; modelID: string };
   models?: { baseUrls?: ListModelsOptions["baseUrls"]; fetchImpl?: typeof fetch };
+  /** Coding agents, terminals, installer and skills (on by default; tests can turn it off). */
+  device?: boolean;
 }
+
+/** Web apps that may call this bridge from a browser (CORS only; they still need the bearer token). */
+export const DEFAULT_APP_ORIGINS = ["https://secretsgg.vercel.app", "https://secrets-hocb.vercel.app", "http://localhost:5173", "http://localhost:4173"];
 
 export class HttpError extends Error {
   constructor(
@@ -110,6 +108,9 @@ export class Bridge {
   readonly log: Logger;
   readonly defaultWorkspace: string;
   readonly corsOrigins: string[];
+  /** CORS allow-list: configured origins plus the Mercury app origins. */
+  readonly appOrigins: string[];
+  device?: DeviceServices;
   private authRefs = new Map<string, number>();
   private streams = new Set<SseStream>();
   private modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
@@ -125,6 +126,9 @@ export class Bridge {
       .split(",")
       .map((s) => s.trim().replace(/\/+$/, ""))
       .filter(Boolean);
+    const extra = opts.env.SECRETS_AI_APP_ORIGINS === "" ? [] : DEFAULT_APP_ORIGINS;
+    this.appOrigins = [...new Set([...this.corsOrigins, ...extra])];
+    if (opts.device !== false) this.device = createDeviceServices(this);
   }
 
   settings(): Settings {
@@ -337,6 +341,10 @@ export class Bridge {
   async close(): Promise<void> {
     for (const s of [...this.streams]) s.close();
     await Promise.all([...this.runtimes.values()].map((r) => r.stop().catch(() => {})));
+    if (this.device) {
+      await this.device.agents.close();
+      this.device.terms.detachAll();
+    }
   }
 
   isLegacyAllowed(req: FastifyRequest): boolean {
@@ -373,10 +381,14 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
     }
   });
 
-  if (b.corsOrigins.length) {
+  // Chrome's Private Network Access: let the public Mercury app reach a bridge on 127.0.0.1 / LAN.
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.method === "OPTIONS" && req.headers["access-control-request-private-network"] === "true") reply.header("access-control-allow-private-network", "true");
+  });
+  if (b.appOrigins.length) {
     await app.register(cors, {
-      origin: b.corsOrigins,
-      methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      origin: b.appOrigins,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["content-type", "authorization", "accept", "last-event-id", "x-provider-key", "x-github-token", "x-secrets-token"],
       exposedHeaders: ["x-run-id"],
     });
@@ -393,6 +405,8 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
    */
   app.addHook("onRequest", async (req, reply) => {
     if (!req.url.startsWith("/v1/") || req.method === "OPTIONS") return;
+    // The two WebSocket routes check the token themselves (browsers cannot set headers on a WebSocket).
+    if (req.headers.upgrade?.toLowerCase() === "websocket" && /^\/v1\/(agent|term)\/ws(\?|$)/.test(req.url)) return;
     if (verifyBearer(req.headers.authorization, b.token)) return;
     const route = req.routeOptions?.url;
     if (route && LEGACY_ROUTES.has(`${req.method} ${route}`) && b.isLegacyAllowed(req)) return;
@@ -608,138 +622,8 @@ export async function buildApp(b: Bridge): Promise<FastifyInstance> {
     return { ok: r.ok, provider, message: redact(r.message), ...(r.models !== undefined ? { models: r.models } : {}) };
   });
 
-  // New API v2 routes
-  // Projects
-  app.get("/v1/projects", async () => {
-    // TODO: Implement project storage and retrieval
-    return { projects: [] };
-  });
-
-  app.post("/v1/projects", async (req) => {
-    const body = (req.body ?? {}) as AiProjectInput;
-    // TODO: Validate and store project
-    const project: AiProject = {
-      id: `prj_${randomBytes(8).toString("hex")}`,
-      name: body.name,
-      workspace: body.workspace,
-      repo: body.repo,
-      systemPrompt: body.systemPrompt,
-      defaultModel: body.defaultModel,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    return { project };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/projects/:id", async (req) => {
-    // TODO: Implement project deletion
-    return { ok: true };
-  });
-
-  // Usage
-  app.get("/v1/usage", async () => {
-    // TODO: Implement usage tracking and summary
-    const usage: AiUsageSummary = {
-      tokensIn: 0,
-      tokensOut: 0,
-      cost: 0,
-      perModel: [],
-      perDay: [],
-      budget: null,
-      percentUsed: null,
-    };
-    return { usage };
-  });
-
-  // Memory
-  app.get("/v1/memory", async () => {
-    // TODO: Implement memory retrieval
-    return { memory: [] };
-  });
-
-  app.post("/v1/memory", async (req) => {
-    const body = (req.body ?? {}) as { text: string; source?: "user" | "assistant" };
-    // TODO: Validate and store memory fact
-    const memory: AiMemoryFact = {
-      id: `mem_${randomBytes(8).toString("hex")}`,
-      text: body.text,
-      source: body.source || "user",
-      status: "proposed",
-      createdAt: new Date().toISOString(),
-    };
-    return { memory };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/memory/:id", async (req) => {
-    // TODO: Implement memory deletion
-    return { ok: true };
-  });
-
-  // Connections
-  app.get("/v1/connections", async () => {
-    // TODO: Implement connections retrieval
-    return { connections: [] };
-  });
-
-  app.post("/v1/connections", async (req) => {
-    const body = (req.body ?? {}) as { kind: AiConnectionKind; name: string; url?: string; command?: string };
-    // TODO: Validate and store connection
-    const connection: AiConnection = {
-      id: `conn_${randomBytes(8).toString("hex")}`,
-      kind: body.kind,
-      name: body.name,
-      enabled: true,
-      status: "untested",
-      url: body.url,
-      command: body.command,
-      lastTestedAt: new Date().toISOString(),
-    };
-    return { connection };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/connections/:id", async (req) => {
-    // TODO: Implement connection deletion
-    return { ok: true };
-  });
-
-  app.patch<{ Params: { id: string } }>("/v1/connections/:id", async (req) => {
-    const body = (req.body ?? {}) as { enabled?: boolean };
-    // TODO: Implement connection update
-    return { ok: true };
-  });
-
-  app.post<{ Params: { id: string } }>("/v1/connections/:id/test", async (req) => {
-    // TODO: Implement connection testing
-    return { ok: true, message: "Connection test successful" };
-  });
-
-  // Shares
-  app.post<{ Params: { id: string } }>("/v1/sessions/:id/share", async (req) => {
-    const body = (req.body ?? {}) as { title?: string };
-    const sessionId = req.params.id;
-    // TODO: Implement share link creation
-    const share: AiShareLink = {
-      id: `shr_${randomBytes(8).toString("hex")}`,
-      sessionId,
-      title: body.title || "Shared session",
-      url: `https://secrets.sh/share/${randomBytes(8).toString("hex")}`,
-      createdAt: new Date().toISOString(),
-    };
-    return { share };
-  });
-
-  app.delete<{ Params: { id: string } }>("/v1/shares/:id", async (req) => {
-    // TODO: Implement share revocation
-    return { ok: true };
-  });
-
-  // Upcoming
-  app.get("/v1/upcoming", async () => {
-    // TODO: Implement upcoming tasks retrieval
-    return { upcoming: [] };
-  });
-
-  
+  registerV2Routes(app, b, b.device?.agents);
+  if (b.device) await registerDeviceRoutes(app, b, b.device);
 
   registerLegacyRoutes(app, b);
   return app;

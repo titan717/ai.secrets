@@ -11,6 +11,7 @@ import { auth, init } from "./commands/auth.js";
 import { chat } from "./commands/chat.js";
 import { doctor } from "./commands/doctor.js";
 import { models } from "./commands/models.js";
+import { pair } from "./commands/pair.js";
 import { run } from "./commands/run.js";
 import { BridgeMissingError, serve } from "./commands/serve.js";
 import { settings } from "./commands/settings.js";
@@ -48,6 +49,8 @@ export async function main(argv: string[], io: Io = processIo(), deps: MainDeps 
         return await chat(ctx);
       case "run":
         return await run(ctx);
+      case "pair":
+        return await pair(ctx);
       case "models":
         return await models(ctx);
       case "settings":

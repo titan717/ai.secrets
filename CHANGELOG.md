@@ -2,6 +2,18 @@
 
 All notable changes to ai.secrets. Dates are UTC.
 
+## [0.3.0] - 2026-12-06
+
+### Added
+- Device host for Mercury: Claude Code, Codex and Cursor chats over one WebSocket each, with live text, thinking, tool calls, permission requests, questionnaires, token usage and reconnect replay.
+- Real terminals over WebSocket (node-pty, with a python3 pty fallback for Termux), kept alive in tmux when it is installed.
+- `secrets-ai pair [--tunnel]` prints a one-tap pairing link; the tunnel waits for a registered Cloudflare connection before it prints anything.
+- CLI installer and updater with fixed recipes for Termux, macOS and Linux, plus a GitHub skills installer.
+- Projects, memory, connections, upcoming tasks, usage budgets and share pages are now stored on the device instead of returning placeholders.
+
+### Fixed
+- Version probes close stdin, so a CLI that waits for input can no longer stall device detection.
+
 ## [Unreleased]
 
 ### Changed

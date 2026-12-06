@@ -101,7 +101,7 @@ export async function serve(ctx: Ctx, deps: { startBridge?: StartBridge; waitFor
   return EXIT.ok;
 }
 
-function waitForSignal(): Promise<string> {
+export function waitForSignal(): Promise<string> {
   return new Promise((resolve) => {
     const sigs: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
     if (process.platform !== "win32") sigs.push("SIGHUP");

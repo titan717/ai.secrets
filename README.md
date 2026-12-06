@@ -15,6 +15,31 @@ opencode serve (supervised per workspace, auto-restart)
 OpenRouter / Gemini + MCP (github-mcp, secrets-mcp)
 ```
 
+## Your device runs the agents
+
+Version 0.3 turns the bridge into a device host for the Mercury app. Run it on your PC, a VPS or a Termux phone and Mercury talks to it directly:
+
+| Agent | How it runs | Approvals |
+|---|---|---|
+| Claude Code | `claude -p` stream-json with `--permission-prompt-tool stdio`, one long-lived process per chat, resumed with `--resume` | Per action (Ask first / Allow edits / Allow all / Plan) |
+| Codex | `codex app-server` JSON-RPC, `thread/start` or `thread/resume` | Per command and per file change |
+| Cursor | `cursor-agent -p --output-format stream-json --stream-partial-output`, resumed with `--resume` | Print mode has none: Allow all adds `--force`, Plan adds `--mode plan` |
+| OpenCode | the existing `/v1/sessions` API | Per action |
+| Grok Build, DeepSeek Harness, Gemini, Antigravity, any shell | a real terminal (node-pty, or a python3 pty on Termux) | Inside the tool |
+
+Pair a device:
+
+```bash
+secrets-ai pair            # prints https://secretsgg.vercel.app/connect#u=...&t=...
+secrets-ai pair --tunnel   # same, through a cloudflared https tunnel (phones, Safari)
+```
+
+The token sits in the URL fragment, so it never reaches a server log. Rotate it with `secrets-ai auth rotate`. The bridge still binds to 127.0.0.1; the tunnel is the only way in from outside, and every request still needs the token.
+
+Terminals live in tmux sessions named `mx-<id>` when tmux is installed, so they survive a bridge restart (`SECRETS_AI_TERM_TMUX=0` turns this off). The bridge never passes its own token to child processes.
+
+Mercury can also install and update the CLIs (fixed per-platform recipes only, never arbitrary commands) and install skills from any GitHub repo that has `SKILL.md` files, for example `antigem/antigem_plugins`. Skills are linked into `~/.claude/skills` and `~/.config/opencode/skills`, and the bridge never overwrites a skill you made yourself.
+
 ---
 
 ## Security & Keys
@@ -83,6 +108,18 @@ docker run -d -p 127.0.0.1:8790:8790 \
 | `GET` | `/v1/models` | List models (`?provider=openrouter&free_tools=1`) |
 | `GET` / `PUT` | `/v1/settings` | Read or update provider, model, effort, tools, systemPrompt |
 | `POST` | `/v1/settings/test-connection` | Verify provider API key |
+
+| `GET` | `/v1/device` | Device name, platform, installed agents, terminal backend |
+| `WS` | `/v1/agent/ws?agent=claude\|codex\|cursor&session=&cwd=&model=&mode=&effort=&thinking=&since=` | Agent chat: frames `prompt`, `permission`, `interrupt`, `config`; replays from `since` |
+| `GET` / `PATCH` / `DELETE` | `/v1/agent/sessions[/:id]` | Agent chat index (title, usage, config) |
+| `GET` / `POST` / `DELETE` | `/v1/term/sessions[/:id]` | Terminals (`program`: shell, claude, cursor, grok, codex, opencode, dsh, gemini, antigravity) |
+| `WS` | `/v1/term/ws?id=` | Terminal I/O: `in`, `resize` / `out`, `exit`, 512 KB scrollback replay |
+| `GET` / `POST` | `/v1/env/tools`, `/v1/env/tools/:id/install`, `/v1/env/jobs/:id` | Detect, install and update CLIs with a streamed log |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/v1/skills[/:id]` | Skills from GitHub repos |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/v1/projects`, `/v1/memory`, `/v1/connections`, `/v1/upcoming`, `/v1/usage` | File-backed app data (`bridge-v2.json`) |
+| `POST` / `GET` | `/v1/sessions/:id/share`, `/share/:id` | Read-only share pages, revocable |
+
+WebSockets take the token as `?token=` or as a first frame `{"t":"auth","token":"..."}`; a bad token closes with code 4401. CORS allows the Mercury origins by default (`SECRETS_AI_APP_ORIGINS` overrides them) and answers Private Network Access preflights.
 
 Legacy `/v1/chat`, `/v1/chat/:runId/confirm`, and `/v1/chat/:runId/stop` endpoints remain available for backward compatibility.
 

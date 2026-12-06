@@ -30,6 +30,8 @@ const OPTIONS = {
   "deny-all": { type: "boolean" },
   "free-tools": { type: "boolean" },
   local: { type: "boolean" },
+  tunnel: { type: "boolean" },
+  app: { type: "string" },
 } as const;
 
 type OptName = keyof typeof OPTIONS;
@@ -45,6 +47,7 @@ export const COMMANDS: Record<string, OptName[]> = {
   settings: ["json"],
   status: ["json", "opencode-bin"],
   doctor: ["json", "opencode-bin"],
+  pair: ["port", "workspace", "opencode-bin", "tunnel", "app", "json"],
   help: [],
 };
 
@@ -206,6 +209,9 @@ Commands:
   auth rotate              create a new bridge token
   serve [--host H] [--port P] [--workspace DIR] [--opencode-bin PATH]
                            run the bridge in the foreground
+  pair [--tunnel] [--port P] [--app URL] [--json]
+                           run the bridge and print a link that pairs this device with the
+                           Mercury app; --tunnel adds a private https link via cloudflared
   chat [--session ID] [--model M] [--effort E] [--show-reasoning] [--local]
                            interactive chat (slash commands: /help)
   run "<prompt>" [--json] [--yes|--deny-all] [--session ID] [--model M] [--effort E] [--local]
